@@ -1,0 +1,263 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  ADMIN
+  TEACHER
+  STUDENT
+}
+
+enum ChatType {
+  DIRECT
+  GROUP
+}
+
+enum MessageType {
+  TEXT
+  EMOJI
+  MEDIA
+}
+
+enum ReceiptStatus {
+  DELIVERED
+  READ
+}
+
+enum EventSource {
+  ADMIN
+  PROPOSAL
+}
+
+enum ProposalStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  EXPIRED
+}
+
+model User {
+  id           String           @id @default(uuid())
+  login        String           @unique
+  fullName     String
+  role         Role
+  passwordHash String
+  email        String?
+  phone        String?
+  isActive     Boolean          @default(true)
+  groupId      String?
+  createdAt    DateTime         @default(now())
+  updatedAt    DateTime         @updatedAt
+
+  group                    Group?              @relation("StudentGroup", fields: [groupId], references: [id])
+  taughtGroups             GroupTeacher[]
+  sentMessages             Message[]
+  chatParticipants         ChatParticipant[]
+  messageReceipts          MessageReceipt[]
+  directChatsA             DirectChat[]        @relation("DirectChatA")
+  directChatsB             DirectChat[]        @relation("DirectChatB")
+  createdChats             Chat[]              @relation("ChatCreator")
+  auditLogs                AuditLog[]
+  resetTokens              PasswordResetToken[]
+  performedAdminActions    AdminAction[]       @relation("AdminActionActor")
+  affectedByAdminActions   AdminAction[]       @relation("AdminActionTarget")
+  createdEvents            Event[]             @relation("EventCreator")
+  submittedEventProposals  EventProposal[]     @relation("EventProposer")
+  reviewedEventProposals   EventProposal[]     @relation("EventReviewer")
+
+  @@index([groupId])
+  @@index([fullName])
+}
+
+model Group {
+  id          String        @id @default(uuid())
+  name        String
+  code        String        @unique
+  year        Int
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+
+  students    User[]        @relation("StudentGroup")
+  teachers    GroupTeacher[]
+  groupChat   Chat?
+
+  @@index([name])
+}
+
+model GroupTeacher {
+  groupId    String
+  teacherId  String
+  createdAt  DateTime @default(now())
+
+  group      Group    @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  teacher    User     @relation(fields: [teacherId], references: [id], onDelete: Cascade)
+
+  @@id([groupId, teacherId])
+  @@index([teacherId])
+}
+
+model Chat {
+  id            String            @id @default(uuid())
+  type          ChatType
+  title         String?
+  groupId       String?           @unique
+  createdById   String
+  lastMessageAt DateTime?
+  createdAt     DateTime          @default(now())
+
+  group         Group?            @relation(fields: [groupId], references: [id], onDelete: SetNull)
+  createdBy     User              @relation("ChatCreator", fields: [createdById], references: [id])
+  participants  ChatParticipant[]
+  messages      Message[]
+  directChat    DirectChat?
+
+  @@index([type])
+  @@index([lastMessageAt])
+}
+
+model DirectChat {
+  chatId    String  @id
+  userAId   String
+  userBId   String
+
+  chat      Chat    @relation(fields: [chatId], references: [id], onDelete: Cascade)
+  userA     User    @relation("DirectChatA", fields: [userAId], references: [id], onDelete: Cascade)
+  userB     User    @relation("DirectChatB", fields: [userBId], references: [id], onDelete: Cascade)
+
+  @@unique([userAId, userBId])
+  @@index([userAId])
+  @@index([userBId])
+}
+
+model ChatParticipant {
+  chatId      String
+  userId      String
+  joinedAt    DateTime @default(now())
+  muted       Boolean  @default(false)
+
+  chat        Chat     @relation(fields: [chatId], references: [id], onDelete: Cascade)
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([chatId, userId])
+  @@index([userId])
+}
+
+model Message {
+  id          String           @id @default(uuid())
+  chatId      String
+  senderId    String
+  content     String
+  messageType MessageType      @default(TEXT)
+  mediaUrl    String?
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+
+  chat        Chat             @relation(fields: [chatId], references: [id], onDelete: Cascade)
+  sender      User             @relation(fields: [senderId], references: [id], onDelete: Cascade)
+  receipts    MessageReceipt[]
+
+  @@index([chatId, createdAt])
+  @@index([senderId])
+}
+
+model MessageReceipt {
+  messageId   String
+  userId      String
+  status      ReceiptStatus @default(DELIVERED)
+  deliveredAt DateTime      @default(now())
+  readAt      DateTime?
+
+  message     Message       @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  user        User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([messageId, userId])
+  @@index([userId, status])
+}
+
+model PasswordResetToken {
+  id          String   @id @default(uuid())
+  userId      String
+  token       String   @unique
+  expiresAt   DateTime
+  usedAt      DateTime?
+  createdAt   DateTime @default(now())
+
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model AuditLog {
+  id         String   @id @default(uuid())
+  userId     String?
+  action     String
+  metadata   Json?
+  createdAt  DateTime @default(now())
+
+  user       User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([action])
+  @@index([createdAt])
+}
+
+model AdminAction {
+  id          String   @id @default(uuid())
+  actorId     String
+  targetId    String?
+  action      String
+  metadata    Json?
+  createdAt   DateTime @default(now())
+
+  actor       User     @relation("AdminActionActor", fields: [actorId], references: [id], onDelete: Cascade)
+  target      User?    @relation("AdminActionTarget", fields: [targetId], references: [id], onDelete: SetNull)
+
+  @@index([actorId])
+  @@index([targetId])
+  @@index([action])
+}
+
+model Event {
+  id           String      @id @default(uuid())
+  title        String
+  description  String
+  startsAt     DateTime
+  endsAt       DateTime?
+  source       EventSource @default(ADMIN)
+  createdById  String
+  proposalId   String?     @unique
+  createdAt    DateTime    @default(now())
+  updatedAt    DateTime    @updatedAt
+
+  createdBy    User        @relation("EventCreator", fields: [createdById], references: [id], onDelete: Cascade)
+  proposal     EventProposal? @relation(fields: [proposalId], references: [id], onDelete: SetNull)
+
+  @@index([startsAt])
+  @@index([createdById])
+}
+
+model EventProposal {
+  id            String         @id @default(uuid())
+  title         String
+  description   String
+  startsAt      DateTime
+  endsAt        DateTime?
+  proposerId    String
+  status        ProposalStatus @default(PENDING)
+  reviewedById  String?
+  reviewComment String?
+  reviewedAt    DateTime?
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+
+  proposer      User           @relation("EventProposer", fields: [proposerId], references: [id], onDelete: Cascade)
+  reviewedBy    User?          @relation("EventReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+  event         Event?
+
+  @@index([proposerId, status])
+  @@index([status, startsAt])
+}

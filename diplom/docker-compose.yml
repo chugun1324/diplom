@@ -1,0 +1,53 @@
+services:
+  db:
+    image: postgres:16
+    container_name: collegechat-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: collegechat
+      POSTGRES_USER: collegechat
+      POSTGRES_PASSWORD: collegechat
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: collegechat-backend
+    depends_on:
+      - db
+    environment:
+      NODE_ENV: development
+      PORT: 8080
+      DATABASE_URL: postgresql://collegechat:collegechat@db:5432/collegechat?schema=public
+      JWT_SECRET: super-secret-collegechat-key
+      JWT_EXPIRES_IN: 7d
+      CORS_ORIGIN: http://localhost:5173
+    ports:
+      - "8080:8080"
+    volumes:
+      - ./backend:/app
+      - /app/node_modules
+      - ./uploads:/app/uploads
+    command: sh -c "npm install && npx prisma generate && npm run dev"
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: collegechat-frontend
+    depends_on:
+      - backend
+    environment:
+      VITE_API_URL: http://localhost:8080/api
+      VITE_SOCKET_URL: http://localhost:8080
+    ports:
+      - "5173:5173"
+    volumes:
+      - ./frontend:/app
+      - /app/node_modules
+    command: sh -c "npm install && npm run dev"
+
+volumes:
+  postgres_data:
